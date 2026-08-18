@@ -1,0 +1,7 @@
+com\scheduler\core\registry\HandlerRegistryTest.class
+com\scheduler\core\trigger\TriggerScannerGateTest.class
+com\scheduler\core\route\FailoverRouteTest.class
+com\scheduler\core\route\LeastActiveRouteTest.class
+com\scheduler\core\route\ConsistentHashRouteTest.class
+com\scheduler\core\util\CronUtilsTest.class
+com\scheduler\core\route\RoundRobinRouteTest.class

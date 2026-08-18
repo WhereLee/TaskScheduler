@@ -1,0 +1,27 @@
+server:
+  port: ${SERVER_PORT:9000}
+spring:
+  application:
+    name: scheduler-server
+  datasource:
+    url: jdbc:mysql://localhost:3306/task_scheduler?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:root}
+    hikari:
+      maximum-pool-size: 10
+  data:
+    redis:
+      host: localhost
+      port: 6379
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+scheduler:
+  internal-key: sched-internal-2026
+  cluster:
+    node-id: ${HOSTNAME:local}-${random.value}
+    leader-lock-ttl: 10
+    election-interval: 1000
+logging:
+  level:
+    com.scheduler: INFO

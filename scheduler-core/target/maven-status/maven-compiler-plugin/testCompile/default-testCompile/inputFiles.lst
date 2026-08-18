@@ -1,0 +1,7 @@
+C:\Users\lrs\Desktop\py\task-scheduler\scheduler-core\src\test\java\com\scheduler\core\registry\HandlerRegistryTest.java
+C:\Users\lrs\Desktop\py\task-scheduler\scheduler-core\src\test\java\com\scheduler\core\route\ConsistentHashRouteTest.java
+C:\Users\lrs\Desktop\py\task-scheduler\scheduler-core\src\test\java\com\scheduler\core\route\FailoverRouteTest.java
+C:\Users\lrs\Desktop\py\task-scheduler\scheduler-core\src\test\java\com\scheduler\core\route\LeastActiveRouteTest.java
+C:\Users\lrs\Desktop\py\task-scheduler\scheduler-core\src\test\java\com\scheduler\core\route\RoundRobinRouteTest.java
+C:\Users\lrs\Desktop\py\task-scheduler\scheduler-core\src\test\java\com\scheduler\core\trigger\TriggerScannerGateTest.java
+C:\Users\lrs\Desktop\py\task-scheduler\scheduler-core\src\test\java\com\scheduler\core\util\CronUtilsTest.java
