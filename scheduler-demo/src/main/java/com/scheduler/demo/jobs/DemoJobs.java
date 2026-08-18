@@ -43,6 +43,16 @@ public class DemoJobs {
         return "ip=" + getWorkerInfo() + ", time=" + LocalDateTime.now();
     }
 
+    @SchedulerTask("shardingDemoJob")
+    public String sharding(JobContext ctx) {
+        int count = 0;
+        for (int i = 0; i < 100; i++) {
+            if (i % ctx.shardTotal() == ctx.shardIndex()) count++;
+        }
+        return String.format("worker=%s shard=%d/%d 处理了 %d 条",
+                getWorkerInfo(), ctx.shardIndex(), ctx.shardTotal(), count);
+    }
+
     private String getWorkerInfo() {
         try {
             InetAddress addr = InetAddress.getLocalHost();

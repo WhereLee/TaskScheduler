@@ -13,6 +13,14 @@ spring:
     redis:
       host: localhost
       port: 6379
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
+  metrics:
+    tags:
+      application: scheduler-server
 mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
@@ -22,6 +30,15 @@ scheduler:
     node-id: ${HOSTNAME:local}-${random.value}
     leader-lock-ttl: 10
     election-interval: 1000
+  auth:
+    username: admin
+    password: admin123
+    secret: sched-jwt-secret-key-2026-very-long-for-hmac-sha256
+    ttl-hours: 8
+  alert:
+    consecutive-fail-threshold: 3
+    queue-backlog-threshold: 100
+    webhook-url: ""
 logging:
   level:
     com.scheduler: INFO

@@ -12,6 +12,7 @@ import com.scheduler.server.mapper.SchedTaskMapper;
 import com.scheduler.server.retry.RetryOrchestrator;
 import com.scheduler.server.worker.WorkerRegistryService;
 import com.scheduler.server.cluster.LeaderElector;
+import com.scheduler.server.dispatch.ShardingDispatcher;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
@@ -38,6 +39,7 @@ public class TriggerDispatcher implements TaskDispatchTarget {
     private final RestTemplate restTemplate;
     private final RetryOrchestrator retryOrchestrator;
     private final LeaderElector leaderElector;
+    private final ShardingDispatcher shardingDispatcher;
 
     @Value("${scheduler.internal-key:sched-internal-2026}")
     private String internalKey;
@@ -48,7 +50,8 @@ public class TriggerDispatcher implements TaskDispatchTarget {
                              SchedTaskMapper taskMapper,
                              RestTemplate restTemplate,
                              RetryOrchestrator retryOrchestrator,
-                             LeaderElector leaderElector) {
+                             LeaderElector leaderElector,
+                             ShardingDispatcher shardingDispatcher) {
         this.workerRegistryService = workerRegistryService;
         this.routeStrategyFactory = routeStrategyFactory;
         this.execLogMapper = execLogMapper;
@@ -56,6 +59,7 @@ public class TriggerDispatcher implements TaskDispatchTarget {
         this.restTemplate = restTemplate;
         this.retryOrchestrator = retryOrchestrator;
         this.leaderElector = leaderElector;
+        this.shardingDispatcher = shardingDispatcher;
     }
 
     @Override
@@ -78,6 +82,12 @@ public class TriggerDispatcher implements TaskDispatchTarget {
      * Phase 3：失败走重试编排（不再直接终态 FAILED）
      */
     public void dispatch(SchedTask task, SchedExecLog execLog) {
+        // Phase 5：分片任务走 ShardingDispatcher
+        if (task.getShardCount() != null && task.getShardCount() > 1) {
+            shardingDispatcher.dispatchSharding(task, execLog.getTriggerTime() != null ? execLog.getTriggerTime() : LocalDateTime.now());
+            return;
+        }
+
         // 1. 获取在线 Worker
         List<RouteStrategy.WorkerInfo> workers = workerRegistryService.listOnlineWorkers();
         if (workers.isEmpty()) {
@@ -107,7 +117,16 @@ public class TriggerDispatcher implements TaskDispatchTarget {
         // Phase 4：携带 Fencing Token 防脑裂
         request.setFencingToken(leaderElector.currentToken());
 
-        // 4. HTTP POST 触发
+        // 4. 先更新日志为 DISPATCHED（避免竞态：Worker 回调时日志还是 WAITING）
+        SchedExecLog dispatchedLog = new SchedExecLog();
+        dispatchedLog.setId(execLog.getId());
+        dispatchedLog.setStatus("DISPATCHED");
+        dispatchedLog.setDispatchTime(LocalDateTime.now());
+        dispatchedLog.setWorkerId(worker.workerId());
+        dispatchedLog.setFencingToken(leaderElector.currentToken());
+        execLogMapper.updateById(dispatchedLog);
+
+        // 5. HTTP POST 触发
         String url = "http://" + worker.ip() + ":" + worker.port() + "/sched/trigger";
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -122,14 +141,6 @@ public class TriggerDispatcher implements TaskDispatchTarget {
                 onDispatchFailure(execLog, "Worker 队列满");
                 return;
             }
-            // 分发成功
-            SchedExecLog update = new SchedExecLog();
-            update.setId(execLog.getId());
-            update.setStatus("DISPATCHED");
-            update.setDispatchTime(LocalDateTime.now());
-            update.setWorkerId(worker.workerId());
-            update.setFencingToken(leaderElector.currentToken());
-            execLogMapper.updateById(update);
             log.info("任务 {} 分发到 Worker {} (execLogId={})", task.getId(), worker.workerId(), execLog.getId());
         } catch (Exception e) {
             log.error("任务 {} HTTP 触发 Worker {} 失败: {}", task.getId(), worker.workerId(), e.getMessage());

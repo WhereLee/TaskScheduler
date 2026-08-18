@@ -2,6 +2,7 @@ package com.scheduler.server.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.scheduler.common.model.Result;
+import com.scheduler.server.delay.DelayedTaskService;
 import com.scheduler.server.entity.SchedTask;
 import com.scheduler.server.service.TaskService;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import java.util.Map;
 public class TaskController {
 
     private final TaskService taskService;
+    private final DelayedTaskService delayedTaskService;
 
     /**
      * 创建任务
@@ -87,6 +89,20 @@ public class TaskController {
         // 直接复用 TaskService 创建一条执行记录并提交
         // 这里简单地让 TaskService 处理手动触发逻辑
         taskService.triggerManual(id);
+        return Result.ok();
+    }
+
+    /**
+     * 提交延时执行（DELAYED 类型任务）
+     */
+    @PostMapping("/{id}/delayed")
+    public Result<Void> delayed(@PathVariable Long id, @RequestBody Map<String, Long> body) {
+        Long delaySeconds = body.get("delaySeconds");
+        if (delaySeconds == null || delaySeconds <= 0) {
+            return Result.fail(400, "delaySeconds 必须大于 0");
+        }
+        taskService.getById(id); // 校验任务存在
+        delayedTaskService.submitDelayed(id, delaySeconds);
         return Result.ok();
     }
 }
