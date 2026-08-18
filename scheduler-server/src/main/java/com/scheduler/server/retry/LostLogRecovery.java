@@ -7,6 +7,7 @@ import com.scheduler.server.mapper.SchedTaskMapper;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -38,6 +39,10 @@ public class LostLogRecovery {
         }).schedule(this::recover, 10, TimeUnit.SECONDS);
     }
 
+    /**
+     * 每 10 分钟扫描一次悬挂日志
+     */
+    @Scheduled(fixedDelay = 600000)
     public void recover() {
         try {
             LocalDateTime threshold = LocalDateTime.now().minusMinutes(10);

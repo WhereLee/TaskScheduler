@@ -8,6 +8,7 @@ import com.scheduler.server.cluster.LeaderElector;
 import com.scheduler.server.entity.SchedExecLog;
 import com.scheduler.server.entity.SchedTask;
 import com.scheduler.server.mapper.SchedExecLogMapper;
+import com.scheduler.server.retry.RetryOrchestrator;
 import com.scheduler.server.worker.WorkerRegistryService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,6 +34,7 @@ public class ShardingDispatcher {
     private final ExecLogRecorder execLogRecorder;
     private final RestTemplate restTemplate;
     private final LeaderElector leaderElector;
+    private final RetryOrchestrator retryOrchestrator;
 
     @Value("${scheduler.internal-key:sched-internal-2026}")
     private String internalKey;
@@ -41,12 +43,14 @@ public class ShardingDispatcher {
                                SchedExecLogMapper execLogMapper,
                                ExecLogRecorder execLogRecorder,
                                RestTemplate restTemplate,
-                               LeaderElector leaderElector) {
+                               LeaderElector leaderElector,
+                               RetryOrchestrator retryOrchestrator) {
         this.workerRegistryService = workerRegistryService;
         this.execLogMapper = execLogMapper;
         this.execLogRecorder = execLogRecorder;
         this.restTemplate = restTemplate;
         this.leaderElector = leaderElector;
+        this.retryOrchestrator = retryOrchestrator;
     }
 
     /**
@@ -115,6 +119,8 @@ public class ShardingDispatcher {
                 failed.setEndTime(LocalDateTime.now());
                 failed.setErrorMsg("分片分发失败: " + e.getMessage());
                 execLogMapper.updateById(failed);
+                // 分片失败也走重试编排
+                retryOrchestrator.onFailure(failed);
             }
         }
     }

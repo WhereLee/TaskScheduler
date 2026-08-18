@@ -18,6 +18,8 @@ public class HierarchicalWheelTimer {
     private final HashedWheelTimer minuteWheel;
     private final HashedWheelTimer hourWheel;
     private final ExecutorService taskExecutor;
+    private final ExecutorService cascadeMinuteExecutor;
+    private final ExecutorService cascadeHourExecutor;
     private final long secondWheelDuration;
 
     public HierarchicalWheelTimer() {
@@ -28,10 +30,10 @@ public class HierarchicalWheelTimer {
         });
         this.secondWheel = new HashedWheelTimer(100, 256, taskExecutor);
         this.secondWheelDuration = 100 * 256;
-        this.minuteWheel = new HashedWheelTimer(secondWheelDuration, 64,
-                Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "cascade-min"); t.setDaemon(true); return t; }));
-        this.hourWheel = new HashedWheelTimer(secondWheelDuration * 64, 64,
-                Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "cascade-hour"); t.setDaemon(true); return t; }));
+        this.cascadeMinuteExecutor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "cascade-min"); t.setDaemon(true); return t; });
+        this.minuteWheel = new HashedWheelTimer(secondWheelDuration, 64, cascadeMinuteExecutor);
+        this.cascadeHourExecutor = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "cascade-hour"); t.setDaemon(true); return t; });
+        this.hourWheel = new HashedWheelTimer(secondWheelDuration * 64, 64, cascadeHourExecutor);
     }
 
     public Timeout schedule(TimerTask task, long delayMs) {
@@ -70,6 +72,8 @@ public class HierarchicalWheelTimer {
         secondWheel.stop();
         minuteWheel.stop();
         hourWheel.stop();
+        cascadeMinuteExecutor.shutdown();
+        cascadeHourExecutor.shutdown();
         taskExecutor.shutdown();
         log.info("三层时间轮已停止");
     }

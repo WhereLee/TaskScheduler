@@ -39,6 +39,7 @@ CREATE TABLE sched_exec_log (
     shard_total     INT         NOT NULL DEFAULT 1,
     status          VARCHAR(16) NOT NULL COMMENT 'WAITING/RUNNING/SUCCESS/FAILED/TIMEOUT',
     retry_round     INT         NOT NULL DEFAULT 0,
+    fencing_token   BIGINT      NULL COMMENT 'Fencing Token 防脑裂（Phase 4）',
     error_msg       VARCHAR(2048) NULL,
     exec_log        TEXT        NULL,
     KEY idx_task_time (task_id, trigger_time),

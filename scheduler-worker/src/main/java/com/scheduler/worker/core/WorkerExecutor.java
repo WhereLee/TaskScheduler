@@ -20,6 +20,7 @@ import java.util.concurrent.*;
 public class WorkerExecutor {
 
     private final ThreadPoolExecutor executor;
+    private final ExecutorService forkPool; // 独立线程池用于任务实际执行，避免死锁
     private final Map<String, MethodInvoker> handlers;
     private final CallbackClient callbackClient;
     private final StringRedisTemplate redis;
@@ -76,6 +77,13 @@ public class WorkerExecutor {
             t.setDaemon(true);
             return t;
         });
+        // 独立线程池用于任务实际执行，避免 executor 线程被 Future.get() 阻塞导致死锁
+        this.forkPool = Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r);
+            t.setName("worker-fork-" + t.getId());
+            t.setDaemon(true);
+            return t;
+        });
     }
 
     /**
@@ -119,7 +127,7 @@ public class WorkerExecutor {
 
         // Phase 3：用 Future.get(timeout) 实现超时控制
         int timeoutSeconds = request.getTimeoutSeconds() > 0 ? request.getTimeoutSeconds() : 300;
-        Future<String> future = executor.submit(() -> {
+        Future<String> future = forkPool.submit(() -> {
             JobContext ctx = new JobContext(
                     request.getTaskId(), request.getExecLogId(),
                     request.getTaskParams(), request.getShardIndex(),
@@ -162,6 +170,7 @@ public class WorkerExecutor {
     }
 
     public void shutdown() {
+        forkPool.shutdown();
         executor.shutdown();
         try {
             if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {

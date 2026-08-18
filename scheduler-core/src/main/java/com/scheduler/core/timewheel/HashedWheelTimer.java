@@ -121,7 +121,7 @@ public class HashedWheelTimer {
         private HashedWheelTimeout head;
         private HashedWheelTimeout tail;
 
-        void add(HashedWheelTimeout timeout) {
+        synchronized void add(HashedWheelTimeout timeout) {
             if (head == null) {
                 head = tail = timeout;
             } else {
@@ -131,7 +131,7 @@ public class HashedWheelTimer {
             }
         }
 
-        void remove(HashedWheelTimeout timeout) {
+        synchronized void remove(HashedWheelTimeout timeout) {
             if (timeout.prev != null) timeout.prev.next = timeout.next;
             if (timeout.next != null) timeout.next.prev = timeout.prev;
             if (head == timeout) head = timeout.next;
@@ -142,7 +142,7 @@ public class HashedWheelTimer {
         /**
          * 遍历链表，圈数为 0 的任务提交执行
          */
-        void expireTimeouts(ExecutorService executor) {
+        synchronized void expireTimeouts(ExecutorService executor) {
             HashedWheelTimeout current = head;
             while (current != null) {
                 HashedWheelTimeout next = current.next;
