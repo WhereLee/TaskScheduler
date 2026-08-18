@@ -78,6 +78,8 @@ public class LeaderElector implements LeaderGate {
 
     /**
      * 每秒执行：Leader 续期 / Follower 抢锁
+     * Redis 异常（renew 抛异常）时保守降级：宁可放弃 Leader 身份，
+     * 也不能在锁已过期的情况下继续调度（双主脑裂风险）。
      */
     @Scheduled(fixedDelayString = "${scheduler.cluster.election-interval:1000}")
     public void tryAcquireOrRenew() {
@@ -89,6 +91,9 @@ public class LeaderElector implements LeaderGate {
             }
         } catch (Exception e) {
             log.error("选举异常: {}", e.getMessage(), e);
+            if (leader) {
+                demote();
+            }
         }
     }
 
@@ -121,11 +126,18 @@ public class LeaderElector implements LeaderGate {
                 expected, String.valueOf(lockTtlSeconds));
         if (result == null || result == 0) {
             // 锁被抢走或过期 → 降级为 Follower
-            this.leader = false;
-            this.currentToken = -1;
-            log.error("🔻 Leader 身份丢失，降级为 Follower");
-            listeners.forEach(LeaderChangeListener::onLoseLeadership);
+            demote();
         }
+    }
+
+    /**
+     * 统一降级：清空 Leader 状态并通知监听器
+     */
+    private void demote() {
+        this.leader = false;
+        this.currentToken = -1;
+        log.error("🔻 Leader 身份丢失，降级为 Follower");
+        listeners.forEach(LeaderChangeListener::onLoseLeadership);
     }
 
     @Override

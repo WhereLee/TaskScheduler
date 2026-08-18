@@ -49,13 +49,19 @@ public class TriggerScanner {
                 try {
                     LocalDateTime nextTrigger = calcNext(task, now);
                     if (nextTrigger == null) {
-                        log.debug("任务 {} 无下次触发时间，跳过更新", task.id());
-                    } else {
-                        boolean won = taskLoader.casUpdateNextTrigger(task.id(), task.nextTriggerTime(), nextTrigger);
-                        if (!won) {
-                            log.debug("任务 {} CAS 抢占失败，跳过", task.id());
-                            continue;
-                        }
+                        // 触发时间计算失败（cron/fixedInterval 非法等）：
+                        // 必须推进 next_trigger_time，否则任务永远处于 due 状态，
+                        // 每秒被重复触发、重复写日志。清空后该任务不再被扫描，
+                        // 由用户修正配置后重新启用。
+                        log.warn("任务 {} 无下次触发时间（配置非法？），清空 next_trigger_time 停用自动调度", task.id());
+                        taskLoader.casUpdateNextTrigger(task.id(), task.nextTriggerTime(), null);
+                        continue;
+                    }
+
+                    boolean won = taskLoader.casUpdateNextTrigger(task.id(), task.nextTriggerTime(), nextTrigger);
+                    if (!won) {
+                        log.debug("任务 {} CAS 抢占失败，跳过", task.id());
+                        continue;
                     }
 
                     // 写执行日志（WAITING）

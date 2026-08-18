@@ -11,7 +11,8 @@ scheduler:
   worker:
     app-name: demo-worker
     port: ${SERVER_PORT:9101}
-    scheduler-address: http://localhost:9000
+    # 多实例回调容错：逗号分隔，失败自动轮换（任一调度中心存活即可回调）
+    scheduler-address: http://localhost:9000,http://localhost:9001
     internal-key: sched-internal-2026
     pool-core: 4
     pool-max: 8

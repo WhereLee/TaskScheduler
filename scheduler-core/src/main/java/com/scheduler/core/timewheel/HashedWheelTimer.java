@@ -78,8 +78,9 @@ public class HashedWheelTimer {
         long totalTicks = Math.max(1, (long) Math.ceil((double) delayMs / tickDuration));
         // 计算剩余圈数
         long rounds = Math.max(0, (totalTicks - 1) / wheelSize);
-        // 计算目标 slot
-        int slotIndex = (int) ((currentTick + totalTicks) % wheelSize);
+        // 计算目标 slot：tick 第 m 次处理 bucket (m-1)%wheelSize；
+        // 任务应于第 (currentTick + totalTicks) 次 tick 执行 → bucket (currentTick + totalTicks - 1) % wheelSize
+        int slotIndex = (int) ((currentTick + totalTicks - 1) % wheelSize);
 
         HashedWheelTimeout timeout = new HashedWheelTimeout(task, rounds, slotIndex);
         wheel[slotIndex].add(timeout);

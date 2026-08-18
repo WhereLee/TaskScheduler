@@ -11,6 +11,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.Map;
@@ -24,7 +25,11 @@ public class SchedulerWorkerAutoConfig {
 
     @Bean
     public RestTemplate workerRestTemplate() {
-        return new RestTemplate();
+        // 显式设置超时：回调调度中心不可用时，Worker 执行线程不能无限挂起
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(5000);
+        return new RestTemplate(factory);
     }
 
     @Bean

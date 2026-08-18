@@ -15,4 +15,6 @@ public class CallbackDTO {
     private LocalDateTime endTime;
     private String errorMsg;
     private String execLog;
+    /** Fencing Token：触发请求中携带，回调时原样回传，用于服务端防脑裂校验 */
+    private long fencingToken;
 }

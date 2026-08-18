@@ -24,7 +24,8 @@ CREATE TABLE sched_task (
     remark          VARCHAR(256) NULL,
     create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY uk_name_group (task_name, task_group)
+    UNIQUE KEY uk_name_group (task_name, task_group),
+    KEY idx_status_next_trigger (status, next_trigger_time)
 ) COMMENT='任务定义表';
 
 CREATE TABLE sched_exec_log (
@@ -37,7 +38,7 @@ CREATE TABLE sched_exec_log (
     worker_id       VARCHAR(64) NULL,
     shard_index     INT         NOT NULL DEFAULT 0,
     shard_total     INT         NOT NULL DEFAULT 1,
-    status          VARCHAR(16) NOT NULL COMMENT 'WAITING/RUNNING/SUCCESS/FAILED/TIMEOUT',
+    status          VARCHAR(16) NOT NULL COMMENT 'WAITING/DISPATCHED/RUNNING/SUCCESS/FAILED/RETRY_WAITING/DEAD',
     retry_round     INT         NOT NULL DEFAULT 0,
     fencing_token   BIGINT      NULL COMMENT 'Fencing Token 防脑裂（Phase 4）',
     error_msg       VARCHAR(2048) NULL,
@@ -55,5 +56,20 @@ CREATE TABLE sched_dead_task (
     handled         TINYINT     NOT NULL DEFAULT 0 COMMENT '0=待处理 1=已人工处理',
     create_time     DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     handle_time     DATETIME    NULL,
+    UNIQUE KEY uk_exec_log (exec_log_id),
     KEY idx_handled (handled)
 ) COMMENT='死信任务表';
+
+-- Phase 6 新增：告警记录表
+CREATE TABLE sched_alert_log (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    alert_type      VARCHAR(32)  NOT NULL COMMENT 'TASK_FAIL/WORKER_OFFLINE/LEADER_SWITCH/DEAD_LETTER/QUEUE_BACKLOG',
+    content         VARCHAR(2048) NOT NULL,
+    create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_type_time (alert_type, create_time)
+) COMMENT='告警记录表';
+
+-- 存量库升级（已建库的环境执行）：
+--   ALTER TABLE sched_exec_log ADD COLUMN fencing_token BIGINT NULL COMMENT 'Fencing Token 防脑裂（Phase 4）' AFTER retry_round;
+--   CREATE TABLE sched_dead_task ...（同上）
+--   CREATE TABLE sched_alert_log ...（同上）

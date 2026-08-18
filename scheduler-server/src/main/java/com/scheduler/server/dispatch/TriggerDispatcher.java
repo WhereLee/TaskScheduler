@@ -13,6 +13,7 @@ import com.scheduler.server.retry.RetryOrchestrator;
 import com.scheduler.server.worker.WorkerRegistryService;
 import com.scheduler.server.cluster.LeaderElector;
 import com.scheduler.server.dispatch.ShardingDispatcher;
+import com.scheduler.server.metrics.SchedulerMetrics;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
@@ -40,6 +41,7 @@ public class TriggerDispatcher implements TaskDispatchTarget {
     private final RetryOrchestrator retryOrchestrator;
     private final LeaderElector leaderElector;
     private final ShardingDispatcher shardingDispatcher;
+    private final SchedulerMetrics schedulerMetrics;
 
     @Value("${scheduler.internal-key:sched-internal-2026}")
     private String internalKey;
@@ -51,7 +53,8 @@ public class TriggerDispatcher implements TaskDispatchTarget {
                              RestTemplate restTemplate,
                              RetryOrchestrator retryOrchestrator,
                              LeaderElector leaderElector,
-                             ShardingDispatcher shardingDispatcher) {
+                             ShardingDispatcher shardingDispatcher,
+                             SchedulerMetrics schedulerMetrics) {
         this.workerRegistryService = workerRegistryService;
         this.routeStrategyFactory = routeStrategyFactory;
         this.execLogMapper = execLogMapper;
@@ -60,6 +63,7 @@ public class TriggerDispatcher implements TaskDispatchTarget {
         this.retryOrchestrator = retryOrchestrator;
         this.leaderElector = leaderElector;
         this.shardingDispatcher = shardingDispatcher;
+        this.schedulerMetrics = schedulerMetrics;
     }
 
     @Override
@@ -84,7 +88,13 @@ public class TriggerDispatcher implements TaskDispatchTarget {
     public void dispatch(SchedTask task, SchedExecLog execLog) {
         // Phase 5：分片任务走 ShardingDispatcher
         if (task.getShardCount() != null && task.getShardCount() > 1) {
-            shardingDispatcher.dispatchSharding(task, execLog.getTriggerTime() != null ? execLog.getTriggerTime() : LocalDateTime.now());
+            // execLog.shardTotal > 1 说明这是分片执行日志（重试场景）→ 只重发该分片；
+            // 否则是新触发（insertWaiting 默认 shardTotal=1）→ 全量广播
+            if (execLog.getShardTotal() != null && execLog.getShardTotal() > 1) {
+                shardingDispatcher.dispatchSingleShard(task, execLog);
+            } else {
+                shardingDispatcher.dispatchSharding(task, execLog.getTriggerTime() != null ? execLog.getTriggerTime() : LocalDateTime.now());
+            }
             return;
         }
 
@@ -137,11 +147,12 @@ public class TriggerDispatcher implements TaskDispatchTarget {
             String response = restTemplate.postForObject(url, httpEntity, String.class);
             // 检查 Worker 是否接受（队列满可能返回 accepted=false）
             if (response != null && response.contains("\"accepted\":false")) {
-                log.warn("Worker {} 队列满，任务 {} 进入重试编排", worker.workerId(), task.getId());
-                onDispatchFailure(execLog, "Worker 队列满");
+                log.warn("Worker {} 队列满，任务 {} 进入背压重试", worker.workerId(), task.getId());
+                onDispatchBackpressure(execLog, "Worker 队列满");
                 return;
             }
             log.info("任务 {} 分发到 Worker {} (execLogId={})", task.getId(), worker.workerId(), execLog.getId());
+            schedulerMetrics.recordTrigger(true);
         } catch (Exception e) {
             log.error("任务 {} HTTP 触发 Worker {} 失败: {}", task.getId(), worker.workerId(), e.getMessage());
             onDispatchFailure(execLog, "HTTP 触发失败: " + truncate(e.getMessage(), 2000));
@@ -149,13 +160,38 @@ public class TriggerDispatcher implements TaskDispatchTarget {
     }
 
     /**
-     * 分发失败处理：走重试编排
+     * 背压型分发失败（Worker 队列满）：条件写入 FAILED 后走背压重试（保底一次，不受 retryCount 约束）
      */
-    private void onDispatchFailure(SchedExecLog execLog, String errorMsg) {
+    private void onDispatchBackpressure(SchedExecLog execLog, String reason) {
+        schedulerMetrics.recordTrigger(false);
+        String msg = truncate(reason, 2048);
+        int rows = execLogMapper.updateStatusIfNotTerminal(execLog.getId(), "FAILED", LocalDateTime.now(), msg);
+        if (rows == 0) {
+            log.info("背压处理：日志 {} 已是终态（回调抢先），放弃", execLog.getId());
+            return;
+        }
         execLog.setStatus("FAILED");
         execLog.setEndTime(LocalDateTime.now());
-        execLog.setErrorMsg(truncate(errorMsg, 2048));
-        execLogMapper.updateById(execLog);
+        execLog.setErrorMsg(msg);
+        retryOrchestrator.onBackpressure(execLog, msg);
+    }
+
+    /**
+     * 分发失败处理：条件写入 FAILED 后走重试编排。
+     * 若日志已被更快的回调置为终态（HTTP 响应超时但 Worker 实际执行成功），
+     * 影响行数 0 → 不得覆盖成功结果，也不得重试（避免任务重复执行）。
+     */
+    private void onDispatchFailure(SchedExecLog execLog, String errorMsg) {
+        schedulerMetrics.recordTrigger(false);
+        String msg = truncate(errorMsg, 2048);
+        int rows = execLogMapper.updateStatusIfNotTerminal(execLog.getId(), "FAILED", LocalDateTime.now(), msg);
+        if (rows == 0) {
+            log.info("分发失败处理：日志 {} 已是终态（回调抢先），放弃重试编排", execLog.getId());
+            return;
+        }
+        execLog.setStatus("FAILED");
+        execLog.setEndTime(LocalDateTime.now());
+        execLog.setErrorMsg(msg);
         retryOrchestrator.onFailure(execLog);
     }
 

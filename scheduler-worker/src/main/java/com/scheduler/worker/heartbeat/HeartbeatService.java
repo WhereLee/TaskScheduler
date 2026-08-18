@@ -73,7 +73,8 @@ public class HeartbeatService {
             redis.opsForHash().put(key, "ip", ip);
             redis.opsForHash().put(key, "port", String.valueOf(port));
             redis.opsForHash().put(key, "appName", appName);
-            redis.opsForHash().put(key, "startAt", LocalDateTime.now().toString());
+            // startAt 仅在首次注册时写入（putIfAbsent），后续心跳不覆盖，保留真实启动时间
+            redis.opsForHash().putIfAbsent(key, "startAt", LocalDateTime.now().toString());
             // runningCount 由 WorkerExecutor 管理，这里不覆盖
             redis.expire(key, Duration.ofSeconds(30));
             redis.opsForSet().add("sched:workers", workerId);

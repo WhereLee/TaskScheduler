@@ -85,8 +85,18 @@ public class TaskService {
         if (update.getTaskName() != null && !update.getTaskName().equals(existing.getTaskName())) {
             throw new BizException(ErrorCode.PARAM_ERROR, "禁止修改 taskName");
         }
-        if (update.getCronExpr() != null) existing.setCronExpr(update.getCronExpr());
-        if (update.getFixedInterval() != null) existing.setFixedInterval(update.getFixedInterval());
+        if (update.getCronExpr() != null) {
+            if (!CronUtils.isValid(update.getCronExpr())) {
+                throw new BizException(ErrorCode.PARAM_ERROR, "cronExpr 不合法");
+            }
+            existing.setCronExpr(update.getCronExpr());
+        }
+        if (update.getFixedInterval() != null) {
+            if (update.getFixedInterval() < 1 || update.getFixedInterval() > 86400) {
+                throw new BizException(ErrorCode.PARAM_ERROR, "fixedInterval 必须在 [1, 86400] 范围");
+            }
+            existing.setFixedInterval(update.getFixedInterval());
+        }
         if (update.getTaskParams() != null) existing.setTaskParams(update.getTaskParams());
         if (update.getRouteStrategy() != null) existing.setRouteStrategy(update.getRouteStrategy());
         if (update.getShardCount() != null) existing.setShardCount(update.getShardCount());

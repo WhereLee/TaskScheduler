@@ -9,6 +9,7 @@ import com.scheduler.core.trigger.TriggerScanner;
 import jakarta.annotation.PreDestroy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestTemplate;
 
 import java.util.concurrent.Executors;
@@ -26,7 +27,12 @@ public class SchedulerConfig {
 
     @Bean
     public RestTemplate restTemplate() {
-        return new RestTemplate();
+        // 必须显式设置超时：默认 SimpleClientHttpRequestFactory 无连接/读取超时，
+        // 调度线程同步分发时一个无响应的 Worker 会挂死整个调度器
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(2000);
+        factory.setReadTimeout(5000);
+        return new RestTemplate(factory);
     }
 
     @Bean
